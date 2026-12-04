@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Pololu, any Maestro: 0x1FFB -->
+    <usb-device vendor-id="8187" />
+</resources>

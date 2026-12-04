@@ -1,0 +1,781 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>1 Week Hexapod</title>
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #12151a; --panel: #1b2027; --line: #2f3742; --text: #e8ecf1; --dim: #9aa5b1;
+  --ok: #4cc38a; --warn: #f5b74f; --bad: #ff6b63; --accent: #5aa9ff; --stop: #d32f2f;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+header { position: sticky; top: 0; z-index: 2; background: var(--panel); border-bottom: 1px solid var(--line); padding: 10px 16px; display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+#mode { font-size: 20px; font-weight: 700; }
+.facts { display: flex; gap: 16px; flex-wrap: wrap; color: var(--dim); font-size: 13px; flex: 1; min-width: 240px; }
+.facts b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+#stop { background: var(--stop); color: #fff; border: 0; border-radius: 8px; font-size: 22px; font-weight: 800; padding: 14px 40px; cursor: pointer; }
+#stop:active { background: #a31515; }
+#stop small { display: block; font-size: 11px; font-weight: 500; opacity: .85; }
+.banner { padding: 10px 16px; font-weight: 600; }
+.banner.bad { background: #4a1714; color: #ffd2cf; }
+.banner.warn { background: #43340f; color: #ffe4ae; }
+nav { display: flex; gap: 4px; padding: 10px 16px 0; flex-wrap: wrap; border-bottom: 1px solid var(--line); }
+nav button { background: none; border: 0; border-bottom: 3px solid transparent; color: var(--dim); padding: 8px 12px; font: inherit; font-weight: 600; cursor: pointer; }
+nav button.on { color: var(--text); border-bottom-color: var(--accent); }
+nav .tick { color: var(--ok); margin-left: 4px; }
+main { padding: 16px; max-width: 1100px; margin: 0 auto; display: grid; gap: 16px; }
+section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+h2 { font-size: 16px; margin: 0 0 8px; }
+p { margin: 6px 0; }
+.dim { color: var(--dim); }
+.num { font-variant-numeric: tabular-nums; }
+button.act { background: #2a323d; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 8px 14px; font: inherit; font-weight: 600; cursor: pointer; }
+button.act:hover:not(:disabled) { background: #333d4a; }
+button.act:disabled { opacity: .45; cursor: not-allowed; }
+button.primary { background: #1f5fa8; border-color: #2c74c7; }
+button.primary:hover:not(:disabled) { background: #2569b8; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
+ul.blockers { margin: 6px 0; padding-left: 20px; color: var(--warn); }
+ul.bad { color: var(--bad); }
+.pass { color: var(--ok); font-weight: 600; }
+.fail { color: var(--bad); font-weight: 600; }
+.wait { color: var(--dim); }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { text-align: left; padding: 3px 8px 3px 0; border-bottom: 1px solid #252b34; }
+th { color: var(--dim); font-weight: 500; }
+.pad { display: inline-grid; grid-template-columns: repeat(3, 72px); grid-gap: 6px; user-select: none; touch-action: none; }
+.pad button { height: 60px; border-radius: 8px; border: 1px solid var(--line); background: #2a323d; color: var(--text); font-size: 18px; font-weight: 700; cursor: pointer; }
+.pad button small { display: block; font-size: 10px; font-weight: 400; color: var(--dim); }
+.pad button.down { background: var(--accent); color: #06121f; }
+.pad button.down small { color: #06121f; }
+.drive { display: flex; gap: 24px; flex-wrap: wrap; align-items: flex-start; }
+.bar { height: 8px; background: #252b34; border-radius: 4px; position: relative; overflow: hidden; }
+.bar i { position: absolute; top: 0; bottom: 0; width: 3px; background: var(--accent); }
+/* The robot seen from above: left legs down the left, right legs down the right, front at the top,
+   each leg's three servos together in one card. Editing a servo then means finding the leg you're
+   looking at, not a joint number. */
+.bodymap { display: grid; grid-template-columns: 1fr 104px 1fr; gap: 8px; align-items: start; margin-top: 10px; }
+.bodymap .chassis { grid-column: 2; border: 1px dashed var(--line); border-radius: 44px; background: #181d24; align-self: stretch;
+  display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: 10px 4px; color: var(--dim); font-size: 11px; letter-spacing: .14em; }
+.bodymap .chassis b { color: var(--dim); font-size: 11px; font-weight: 600; letter-spacing: .14em; writing-mode: vertical-rl; }
+.leg { border: 1px solid var(--line); border-radius: 8px; background: #1e242c; padding: 7px 9px; }
+.leg.left { grid-column: 1; }
+.leg.right { grid-column: 3; }
+.leg.selleg { border-color: var(--accent); }
+.leghead { display: flex; gap: 8px; align-items: baseline; font-size: 13px; margin-bottom: 5px; }
+.leg.left .leghead { flex-direction: row-reverse; }
+.leghead .code { font-weight: 700; color: var(--accent); }
+.leghead .where { color: var(--dim); }
+.leghead .count { margin-left: auto; color: var(--dim); font-variant-numeric: tabular-nums; font-size: 12px; }
+.leg.left .leghead .count { margin-left: 0; margin-right: auto; }
+.jrow { display: grid; gap: 3px; }
+button.jbtn { display: flex; gap: 8px; align-items: baseline; width: 100%; background: #222831; border: 1px solid var(--line);
+  color: var(--text); border-radius: 6px; padding: 4px 8px; font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.leg.left button.jbtn { flex-direction: row-reverse; text-align: right; }
+button.jbtn:hover:not(:disabled) { background: #2a323d; }
+button.jbtn:disabled { opacity: .5; cursor: not-allowed; }
+button.jbtn.sel { border-color: var(--accent); background: #1d2c40; }
+.jbtn .jname { font-weight: 600; white-space: nowrap; }
+.jbtn .jmeta { color: var(--dim); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.jbtn .ok { margin-left: auto; color: var(--ok); min-width: 1em; }
+.leg.left .jbtn .ok { margin-left: 0; margin-right: auto; }
+.pulse { display: flex; gap: 8px; align-items: center; font-size: 13px; }
+.pulse .pname { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pulse .bar { flex: 0 0 54px; }
+.pulse .num { flex: 0 0 64px; text-align: right; white-space: nowrap; }
+.leg.left .pulse { flex-direction: row-reverse; }
+.leg.left .pulse .pname { text-align: right; }
+.leg.left .pulse .num { text-align: left; }
+/* On a phone-width window there is no room for two columns, so the map unfolds into one list. */
+@media (max-width: 780px) {
+  .bodymap { grid-template-columns: 1fr; }
+  .bodymap .chassis { display: none; }
+  .bodymap .leg { grid-column: 1 !important; grid-row: auto !important; }
+  .bodymap .leg.left .leghead, .bodymap .leg.left button.jbtn { flex-direction: row; text-align: left; }
+  .bodymap .leg.left .leghead .count, .bodymap .leg.left .jbtn .ok { margin-left: auto; margin-right: 0; }
+  .bodymap .leg.left .pulse { flex-direction: row; }
+  .bodymap .leg.left .pulse .pname { text-align: left; }
+  .bodymap .leg.left .pulse .num { text-align: right; }
+}
+label.check { display: block; margin: 5px 0; }
+input[type=number] { width: 80px; background: #222831; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px; font: inherit; }
+select { background: #222831; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px; font: inherit; }
+.hidden { display: none !important; }
+ol { margin: 6px 0; padding-left: 22px; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <div id="mode">Connecting…</div>
+    <div class="dim" id="reason"></div>
+  </div>
+  <div class="facts">
+    <span>Loop <b id="hz">–</b> Hz</span>
+    <span>Worst tick <b id="worst">–</b> ms</span>
+    <span>Over 10 ms <b id="slow">–</b></span>
+    <span>Missed <b id="missed">–</b></span>
+    <span>Maestro <b id="maestroShort">–</b></span>
+    <span>Phone battery <b id="battery">–</b></span>
+  </div>
+  <button id="stop" type="button">STOP<small>or Space</small></button>
+</header>
+<div id="offline" class="banner bad hidden">No connection to the phone. Check wireless debugging and <code>adb forward tcp:8080 tcp:8080</code>.</div>
+<div id="goldenBanner" class="banner hidden"></div>
+<div id="clampBanner" class="banner bad hidden"></div>
+<div id="noteBanner" class="banner warn hidden"></div>
+
+<nav id="tabs">
+  <button data-tab="dry">1 Dry run</button>
+  <button data-tab="sensors">2 Sensors<span class="tick" id="tickSensors"></span></button>
+  <button data-tab="jog">3 Servo jog<span class="tick" id="tickJog"></span></button>
+  <button data-tab="stand">4 Stand<span class="tick" id="tickStand"></span></button>
+  <button data-tab="walk">5 Walk</button>
+</nav>
+
+<main>
+  <section data-for="dry">
+    <h2>Dry run: no servo moves</h2>
+    <p class="dim">Policy loaded: <b class="num" id="policy">–</b> <span class="dim">(from robot_package/, the exported package this app was built with)</span></p>
+    <p>W A S D changes the command and the pulses below move. With no key held they hold steady. Nothing is sent to the servos here; if the Maestro is plugged in, every channel gets target 0.</p>
+    <div class="row"><button class="act" id="backToDry">Back to dry run</button><span class="dim">from Jog, or after the robot has gone limp</span></div>
+  </section>
+
+  <section data-for="sensors">
+    <h2>Sensors on this phone</h2>
+    <div id="sensorProblems"></div>
+    <table>
+      <thead><tr><th>Sensor</th><th>Found</th><th>Measured rate</th><th>Name</th></tr></thead>
+      <tbody id="sensorRows"></tbody>
+    </table>
+    <p class="dim">The gyroscope and gravity sensor both need at least <span id="reqHz">100</span> Hz.</p>
+    <p>Gyro bias: <span id="biasText">–</span> <span class="dim num" id="biasValue"></span>
+      <button class="act" id="recal">Measure again</button></p>
+  </section>
+
+  <section data-for="sensors">
+    <h2>Live check</h2>
+    <p class="dim">Do each one with the phone on the robot. Each mark stays once it has passed.
+      These marks don't hold anything back any more — they're here to catch a mount that's turned the wrong way.</p>
+    <table>
+      <tbody>
+        <tr><td>Robot flat</td><td class="dim">gravity about (0, 0, −1)</td><td id="chkFlat"></td></tr>
+        <tr><td>Nose down</td><td class="dim">gravity x positive</td><td id="chkNose"></td></tr>
+        <tr><td>Left side down</td><td class="dim">gravity y positive</td><td id="chkLeft"></td></tr>
+        <tr><td>Turn the robot left on the table</td><td class="dim">gyro z positive</td><td id="chkTurn"></td></tr>
+      </tbody>
+    </table>
+    <p class="num">gravity <span id="liveG"></span> &nbsp; gyro <span id="liveW"></span> &nbsp; accel <span id="liveA"></span></p>
+    <h2 style="margin-top:12px">Mount</h2>
+    <p class="dim">A check that won't pass means this is wrong. Default: phone flat, screen up, top of the phone toward the robot's front.</p>
+    <div class="row">
+      Robot's front is the phone's <select id="mountFront"></select>
+      and its left is the phone's <select id="mountLeft"></select>
+      <button class="act" id="mountApply">Apply</button>
+      <button class="act" id="checksReset">Clear the marks</button>
+    </div>
+  </section>
+
+  <section data-for="jog">
+    <h2>Center every servo</h2>
+    <p>Holds all 18 servos at their middle, 1500 µs, at once. With the setting below on, the middle <b>is</b> the
+      simulator's standing pose: at center the robot should be standing exactly as it does in the simulator.
+      Any leg that isn't is mounted off, and that is what to fix before walking.</p>
+    <label class="check"><input type="checkbox" id="centerAtStand"> The servo middle is the simulator's standing pose</label>
+    <p class="dim">Leave this on. It's what makes a horn easy to mount — put the leg in the standing pose, then fit the
+      horn with the servo at its middle — and it keeps the whole walking motion inside about ±130 µs of 1500,
+      instead of asking a knee for 2078 µs that the Maestro's factory 2000 µs limit silently clips.
+      Turning it off goes back to the exported config's center, the model's zero pose with the legs straight out.
+      Either way it changes where every servo points, so do it with the feet off the ground.</p>
+    <p class="fail">Feet off the ground, robot on a stand. Servos move as soon as you press this.</p>
+    <p class="dim">While it's not walking, the app caps every channel at <span id="capDegS">90</span>°/s on the Maestro itself,
+      so a servo that has just been given pulses slews to where it's told instead of slamming there.</p>
+    <ul class="blockers" id="centerBlockers"></ul>
+    <div class="row">
+      <button class="act primary" id="centerAll">Hold every servo at center</button>
+      <button class="act" id="centerDry">Let the servos go</button>
+    </div>
+
+    <h2 style="margin-top:12px">Mirror a side</h2>
+    <p>The two sides of a hexapod are mirror images, so one side's servos have to turn the opposite way.
+      Every direction in the exported config is a placeholder and they are all the same, which is exactly what
+      makes three legs fold up under the robot while the other three hold the stand pose.</p>
+    <p class="dim">Nothing moves at center when you flip a side, because a joint's center pulse doesn't depend on
+      its direction. To see the difference, jog one leg on each side and press <b>Go to this joint's stand
+      angle</b>: the side that folds the wrong way is the side to flip. If both sides fold the same wrong way,
+      it isn't the mirroring — it's the center, further down.</p>
+    <div class="row">
+      <button class="act" id="mirrorLeft">Mirror the left side (L1–L3)</button>
+      <button class="act" id="mirrorRight">Mirror the right side (R1–R3)</button>
+      <span class="dim num" id="sideDirs"></span>
+    </div>
+
+    <h2 style="margin-top:12px">Servo jog: feet off the ground, robot on a stand</h2>
+    <p>One joint at a time, starting at its center pulse, which doesn't depend on direction. Every other servo gets no pulses. To know which way is right, move the same joint in the simulator (Test → Pose &amp; animate).</p>
+    <ul class="blockers" id="jogBlockers"></ul>
+    <div class="row">
+      <button class="act primary" id="jogStart">Start the jog</button>
+      <label><input type="checkbox" id="pins"> Pins start at 1 (channel = printed pin − 1)</label>
+    </div>
+    <p class="dim">The first job: confirm which channel each printed pin really is. If the wrong servo moves, change this setting. It clears every joint's confirmation.</p>
+    <p class="dim">The legs below sit where they sit on the robot, seen from above with the front at the top: the
+      left side down the left, the right side down the right, and each leg's hip swing, hip lift and knee together.
+      Pick the leg you are looking at, then the joint on it.</p>
+    <div id="jointList"></div>
+  </section>
+
+  <section data-for="jog" id="jogPanel">
+    <h2 id="jogTitle">–</h2>
+    <p class="num dim" id="jogFacts"></p>
+    <p id="jogClamp" class="fail hidden"></p>
+    <div class="row">
+      <button class="act" data-step="-45">−45°</button>
+      <button class="act" data-step="-15">−15°</button>
+      <button class="act" data-step="-5">−5°</button>
+      <button class="act" data-step="-1">−1°</button>
+      <button class="act" id="jogCenter">Back to center</button>
+      <button class="act" data-step="1">+1°</button>
+      <button class="act" data-step="5">+5°</button>
+      <button class="act" data-step="15">+15°</button>
+      <button class="act" data-step="45">+45°</button>
+    </div>
+    <div class="row">
+      <button class="act primary" id="jogSetCenter">This is the center</button>
+      <span class="dim">moves this joint's center to where it is now, so you don't have to count degrees</span>
+    </div>
+    <div class="row">
+      <button class="act" id="jogStandPose">Go to this joint's stand angle</button>
+      <span class="dim" id="standPoseHint"></span>
+    </div>
+    <div class="row">
+      <button class="act" id="jogReverse">Reverse direction</button>
+      <span>Trim <span class="num" id="trimValue"></span> <span class="dim" id="trimLimit"></span></span>
+      <button class="act" data-trim="-5">−5°</button>
+      <button class="act" data-trim="-1">−1°</button>
+      <button class="act" data-trim="1">+1°</button>
+      <button class="act" data-trim="5">+5°</button>
+      <span>Travel <input type="number" id="travel" min="60" max="360" step="5"> °</span>
+      <button class="act" id="travelOne">Set</button>
+      <button class="act" id="travelAll">Set on all joints</button>
+    </div>
+    <h2 style="margin-top:12px">Step ±15° and answer</h2>
+    <label class="check"><input type="checkbox" class="q"> The right joint moved</label>
+    <label class="check"><input type="checkbox" class="q"> It moved the right way</label>
+    <label class="check"><input type="checkbox" class="q"> It moved by about 15° (if not, the travel is wrong)</label>
+    <div class="row">
+      <button class="act primary" id="jogConfirm">This joint is confirmed</button>
+      <button class="act" id="jogUnconfirm">Not confirmed</button>
+      <button class="act" id="jogNext">Next joint →</button>
+    </div>
+  </section>
+
+  <section data-for="jog stand">
+    <h2>The joint-by-joint check</h2>
+    <p>Confirming joints no longer gates Stand or Walk — the marks are a record of what you've been through,
+      and the map above shows what's still unmarked.</p>
+    <label class="check"><input type="checkbox" id="setupConfirmed"> I have checked the servo setup myself</label>
+    <p class="dim">A servo pointing the wrong way can still drive a leg into its own limit, and nothing here
+      catches that for you, so it is worth a look at center before the feet touch the floor.
+      This tick clears itself if the pin numbering changes.</p>
+  </section>
+
+  <section data-for="jog">
+    <h2>Maestro Control Center settings</h2>
+    <p class="dim">Set these before trusting anything on this page:</p>
+    <ul>
+      <li>Every channel's Min and Max: <b>500 and 2500 µs</b>. With the servo middle set to the standing pose the
+        walking motion only needs about 1400–1640 µs, so the factory 992–2000 µs no longer clips it — but jogging a
+        joint to its limits still needs the full range, and the old center did need 2078 µs on every knee.</li>
+      <li>Serial mode: <b>USB Dual Port</b>. Period 20 ms. Leave Speed and Acceleration at 0: the app sets
+        them itself, capping every channel while it isn't walking and clearing the cap for the walk.</li>
+      <li><b>Timeout 0.50 s</b>, every channel's “On startup or error” = <b>Off</b>, “Never sleep” on. Leave the Maestro's own script off.</li>
+    </ul>
+  </section>
+
+  <section data-for="stand">
+    <h2>Stand: no policy yet</h2>
+    <p>Reads each channel's last target from the Maestro. Channels already running ramp to the stand pose at no more than 45°/s. Channels with no pulses start one at a time, 300 ms apart, after you've placed the legs by hand, and the Maestro's own speed cap slews them there rather than snapping.</p>
+    <p class="dim">Standing from <b>center</b> rather than from limp legs is the gentler way in: every channel is
+      already running, so they all ramp together and nothing has to be placed by hand.</p>
+    <ul class="blockers" id="standBlockers"></ul>
+    <div class="row"><button class="act primary" id="standGo">Go to stand</button></div>
+    <div id="standPlace" class="hidden">
+      <p class="fail">Place the legs near the stand pose by hand. A servo with no pulses doesn't know where it is; the speed cap slews it to the pose, but from wherever the leg happens to be lying.</p>
+      <p>Not running yet: <span id="standUnstarted"></span></p>
+      <div class="row"><button class="act primary" id="standContinue">The legs are placed: start them</button></div>
+    </div>
+    <p id="standProgress" class="hidden"></p>
+    <ul class="blockers bad" id="standClamps"></ul>
+  </section>
+
+  <section data-for="stand">
+    <h2>Prove the limp test</h2>
+    <p>The app can't test this for you, because the proof is the app being gone.</p>
+    <ol>
+      <li>Servos powered, robot on its stand, standing.</li>
+      <li>Force-stop the app: Settings → Apps → RL hexapod → Force stop, or <code>adb shell am force-stop com.example.rlhexapod</code>.</li>
+      <li>The legs must go limp within a second.</li>
+    </ol>
+    <p>If they don't: <b class="fail">don't walk.</b> Check the Timeout and “On startup or error” settings in Maestro Control Center.</p>
+    <p class="dim">Worth doing once per board: it is the only thing that makes a crashed app safe. It no longer
+      holds the walk back, so the tick is just your own record of having done it.</p>
+    <label class="check"><input type="checkbox" id="limpTested"> I did this and the legs went limp within a second</label>
+  </section>
+
+  <section data-for="walk">
+    <h2>Walk</h2>
+    <p class="fail">Hold it or use a stand first, with a hand ready on servo power. This app building and running says nothing about the floor being safe.</p>
+    <ul class="blockers" id="walkBlockers"></ul>
+    <div class="row"><button class="act primary" id="walkGo">Walk</button></div>
+    <p class="dim">After any stop, Walk only restarts by pressing it again, from Stand.</p>
+  </section>
+
+  <section data-for="dry walk">
+    <div class="drive">
+      <div class="pad" id="pad">
+        <button data-key="Q">Q<small>turn left</small></button>
+        <button data-key="W">W<small>forward</small></button>
+        <button data-key="E">E<small>turn right</small></button>
+        <button data-key="A">A<small>left</small></button>
+        <button data-key="S">S<small>back</small></button>
+        <button data-key="D">D<small>right</small></button>
+      </div>
+      <table style="width:auto">
+        <tr><th>Keys</th><td class="num" id="keys">–</td></tr>
+        <tr><th>Command</th><td class="num" id="command">–</td></tr>
+        <tr><th>Gravity</th><td class="num" id="gravity">–</td></tr>
+        <tr><th>Gyro</th><td class="num" id="gyro">–</td></tr>
+      </table>
+    </div>
+  </section>
+
+  <section data-for="dry walk stand jog">
+    <h2>Pulses</h2>
+    <div id="pulses"></div>
+  </section>
+</main>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const MODE_TEXT = {
+  DRY_RUN: "Dry run", JOG: "Servo jog", CENTER_RAMP: "Going to center", CENTER: "Holding every servo at center",
+  STAND_PLACE: "Stand: place the legs", STAND_RAMP: "Stand: going to the pose",
+  STAND: "Standing", WALK: "Walking", STOP_HOLD: "Stopped: holding the pose", LIMP: "Limp",
+};
+const AXES = [["+y (top of screen)", 2], ["−y (bottom of screen)", -2], ["+x (right of screen)", 1], ["−x (left of screen)", -1], ["+z (out of screen)", 3], ["−z (into screen)", -3]];
+
+let ws = null;
+let last = null;
+let tab = "dry";
+let builtJoints = false;
+let builtPulses = false;
+let jointButtons = [];
+let legCards = {};
+let pulseEls = [];
+let shownMount = "";
+const held = new Set();
+
+function send(obj) {
+  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj));
+}
+
+function connect() {
+  ws = new WebSocket(`ws://${location.host}/ws`);
+  ws.onopen = () => $("offline").classList.add("hidden");
+  ws.onmessage = e => { last = JSON.parse(e.data); render(last); };
+  ws.onclose = () => {
+    held.clear();
+    showHeld();
+    $("offline").classList.remove("hidden");
+    $("mode").textContent = "Not connected";
+    setTimeout(connect, 1000);
+  };
+  ws.onerror = () => ws.close();
+}
+
+// ---- driving ----
+// The page re-sends the keys every 100 ms: that's the dead-man. A key held while the window goes away
+// never gets its key-up, so losing focus clears them.
+function sendKeys() { send({ t: "keys", k: [...held].join("") }); }
+function clearKeys() { held.clear(); showHeld(); sendKeys(); }
+function showHeld() {
+  document.querySelectorAll("#pad button").forEach(b => b.classList.toggle("down", held.has(b.dataset.key)));
+}
+function stop() { held.clear(); showHeld(); sendKeys(); send({ t: "stop" }); }
+
+setInterval(sendKeys, 100);
+window.addEventListener("blur", clearKeys);
+window.addEventListener("pagehide", clearKeys);
+document.addEventListener("visibilitychange", () => { if (document.hidden) clearKeys(); });
+
+const typing = t => t && (t.tagName === "SELECT" || (t.tagName === "INPUT" && t.type === "number"));
+window.addEventListener("keydown", e => {
+  if (e.code === "Space") {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!e.repeat) stop();
+    return;
+  }
+  if (typing(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = e.key.toUpperCase();
+  if ("WASDQE".includes(k) && k.length === 1) {
+    e.preventDefault();
+    if (!e.repeat && !held.has(k)) { held.add(k); showHeld(); sendKeys(); }
+  }
+}, true);
+window.addEventListener("keyup", e => {
+  if (e.code === "Space") { e.preventDefault(); return; } // or a focused button would click
+  const k = e.key.toUpperCase();
+  if (held.delete(k)) { showHeld(); sendKeys(); }
+}, true);
+
+document.querySelectorAll("#pad button").forEach(b => {
+  const up = () => { if (held.delete(b.dataset.key)) { showHeld(); sendKeys(); } };
+  b.addEventListener("pointerdown", e => { b.setPointerCapture(e.pointerId); held.add(b.dataset.key); showHeld(); sendKeys(); });
+  b.addEventListener("pointerup", up);
+  b.addEventListener("pointercancel", up);
+  b.addEventListener("lostpointercapture", up);
+});
+$("stop").addEventListener("click", stop);
+
+// ---- controls ----
+const on = (id, msg) => $(id).addEventListener("click", () => send(typeof msg === "function" ? msg() : msg));
+on("backToDry", { t: "dry" });
+on("recal", { t: "gyro_bias" });
+on("checksReset", { t: "checks_reset" });
+on("mountApply", () => ({ t: "mount", front: +$("mountFront").value, left: +$("mountLeft").value }));
+on("jogStart", { t: "jog_start" });
+on("jogCenter", { t: "jog_center" });
+on("jogSetCenter", { t: "jog_set_center" });
+on("jogStandPose", { t: "jog_stand_pose" });
+on("jogReverse", { t: "jog_reverse" });
+on("centerAll", { t: "center_all" });
+on("centerDry", { t: "dry" });
+on("mirrorLeft", { t: "mirror_side", left: true });
+on("mirrorRight", { t: "mirror_side", left: false });
+on("travelOne", () => ({ t: "jog_travel", deg: +$("travel").value, all: false }));
+on("travelAll", () => ({ t: "jog_travel", deg: +$("travel").value, all: true }));
+on("jogConfirm", { t: "jog_confirm", ok: true });
+on("jogUnconfirm", { t: "jog_confirm", ok: false });
+on("standGo", { t: "stand" });
+on("standContinue", { t: "stand_continue" });
+on("walkGo", { t: "walk" });
+$("pins").addEventListener("change", e => send({ t: "pins", startAtOne: e.target.checked }));
+$("limpTested").addEventListener("change", e => send({ t: "limp_tested", ok: e.target.checked }));
+$("setupConfirmed").addEventListener("change", e => send({ t: "setup_confirmed", ok: e.target.checked }));
+$("centerAtStand").addEventListener("change", e => send({ t: "center_at_stand", value: e.target.checked }));
+document.querySelectorAll("[data-step]").forEach(b => b.addEventListener("click", () => send({ t: "jog_step", deg: +b.dataset.step })));
+document.querySelectorAll("[data-trim]").forEach(b => b.addEventListener("click", () => send({ t: "jog_trim", deg: +b.dataset.trim })));
+function selectJoint(i) {
+  send({ t: "jog_select", joint: i });
+  document.querySelectorAll(".q").forEach(q => { q.checked = false; });
+  shownTravelFor = -1;
+}
+// Next means next on the robot, leg by leg down one side and then the other. The policy's own index
+// order hops from side to side, which is no way to work through 18 servos by hand.
+$("jogNext").addEventListener("click", () => {
+  const order = mapOrder(last.joints);
+  const at = order.indexOf(last.jog.joint);
+  for (let d = 1; d <= order.length; d++) {
+    const i = order[(at + d) % order.length];
+    if (!last.joints[i].confirmed) { selectJoint(i); return; }
+  }
+  selectJoint(order[(at + 1) % order.length]);
+});
+
+for (const id of ["mountFront", "mountLeft"]) {
+  for (const [text, v] of AXES) $(id).add(new Option(text, v));
+}
+
+document.querySelectorAll("#tabs button").forEach(b => b.addEventListener("click", () => showTab(b.dataset.tab)));
+function showTab(name) {
+  tab = name;
+  document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === name));
+  document.querySelectorAll("section[data-for]").forEach(s => s.classList.toggle("hidden", !s.dataset.for.split(" ").includes(name)));
+}
+showTab(tab);
+
+// ---- the hexapod map ----
+// A label is "L2 Middle Left Leg Hip Swing": the leg's code, where that leg is, and which joint of it.
+function legParts(label) {
+  const t = String(label).trim().split(/\s+/);
+  const at = t.indexOf("Leg");
+  const role = (at >= 0 ? t.slice(at + 1) : t.slice(1)).join(" ");
+  return {
+    code: t[0] || "?",
+    where: at > 1 ? t.slice(1, at).join(" ") : "",
+    role: role ? role[0].toUpperCase() + role.slice(1).toLowerCase() : "Joint",
+  };
+}
+
+// The legs in the order they sit on the robot. R… is the right side, anything else the left, so a
+// label this page doesn't recognise still lands somewhere instead of disappearing.
+function legsOf(joints) {
+  const byCode = new Map();
+  joints.forEach(j => {
+    const p = legParts(j.label);
+    if (!byCode.has(p.code)) byCode.set(p.code, { code: p.code, where: p.where, joints: [] });
+    byCode.get(p.code).joints.push(Object.assign({ role: p.role }, j));
+  });
+  const order = (a, b) => a.code.localeCompare(b.code, undefined, { numeric: true });
+  const legs = [...byCode.values()];
+  const right = legs.filter(l => l.code[0].toUpperCase() === "R").sort(order);
+  return { left: legs.filter(l => !right.includes(l)).sort(order), right };
+}
+
+// Every joint index in the order the map shows them: each leg's three servos together, left side first.
+function mapOrder(joints) {
+  const { left, right } = legsOf(joints);
+  return [...left, ...right].flatMap(l => l.joints.map(j => j.i));
+}
+
+// Builds the frame once: left legs in column 1, right legs in column 3, the chassis between them.
+// `rowHtml` draws one joint inside its leg's card.
+function buildBodyMap(box, joints, rowHtml) {
+  const { left, right } = legsOf(joints);
+  const rows = Math.max(left.length, right.length, 1);
+  const card = (leg, side, row) => `<div class="leg ${side}" data-leg="${esc(leg.code)}" style="grid-row:${row}">` +
+    `<div class="leghead"><span class="code">${esc(leg.code)}</span><span class="where">${esc(leg.where)}</span><span class="count"></span></div>` +
+    `<div class="jrow">${leg.joints.map(rowHtml).join("")}</div></div>`;
+  box.className = "bodymap";
+  box.innerHTML = `<div class="chassis" style="grid-row:1 / span ${rows}"><span>FRONT</span><b>BODY</b><span>REAR</span></div>` +
+    left.map((l, r) => card(l, "left", r + 1)).join("") +
+    right.map((l, r) => card(l, "right", r + 1)).join("");
+  const cards = {};
+  box.querySelectorAll(".leg").forEach(el => { cards[el.dataset.leg] = el; });
+  return cards;
+}
+
+// ---- readout ----
+const vec = (v, d = 2) => "(" + v.map(x => (x >= 0 ? " " : "") + x.toFixed(d)).join(", ") + ")";
+function list(el, items) {
+  const html = items.map(x => `<li>${esc(x)}</li>`).join("");
+  if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
+}
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+function mark(el, ok) { el.textContent = ok ? "✓ passed" : "waiting"; el.className = ok ? "pass" : "wait"; }
+
+let shownTravelFor = -1;
+let firstRender = true;
+function render(s) {
+  if (firstRender) {
+    firstRender = false;
+    const byMode = { JOG: "jog", CENTER: "jog", CENTER_RAMP: "jog", STAND_PLACE: "stand", STAND_RAMP: "stand", STAND: "stand", WALK: "walk" };
+    if (byMode[s.mode]) showTab(byMode[s.mode]);
+  }
+  $("policy").textContent = s.policy || "unknown";
+  $("mode").textContent = MODE_TEXT[s.mode] || s.mode;
+  $("mode").style.color = s.mode === "WALK" ? "var(--ok)" : (s.mode === "STOP_HOLD" || s.mode === "LIMP") ? "var(--bad)" : "";
+  $("reason").textContent = s.mode === "STOP_HOLD" ? `${s.reason}. Limp in ${s.holdLeftS.toFixed(0)} s.` : s.reason;
+  $("hz").textContent = s.loop.hz.toFixed(1);
+  $("worst").textContent = s.loop.worstMs.toFixed(1);
+  $("slow").textContent = s.loop.slow;
+  $("missed").textContent = s.loop.missed;
+  $("missed").style.color = s.loop.missed > 0 ? "var(--warn)" : "";
+  $("maestroShort").textContent = s.maestro.connected ? "connected" : "not connected";
+  $("maestroShort").style.color = s.maestro.connected ? "var(--ok)" : "var(--warn)";
+  $("maestroShort").title = s.maestro.text;
+  $("battery").textContent = s.battery + "%";
+
+  const g = s.golden;
+  const gb = $("goldenBanner");
+  if (g.state === "pass") {
+    gb.classList.add("hidden");
+  } else {
+    gb.classList.remove("hidden");
+    gb.className = "banner " + (g.state === "running" ? "warn" : "bad");
+    gb.textContent = g.state === "running" ? "Golden test running. Nothing is sent to a servo until it passes."
+      : g.state === "error" ? `The golden test couldn't run, so nothing will be sent to a servo: ${g.error}`
+      : `GOLDEN TEST FAILED: the Kotlin port doesn't match the policy's training. Nothing will be sent to a servo. Worst: ${JSON.stringify(g.worst)}, limits: ${JSON.stringify(g.limits)}`;
+  }
+  // The commonest reason a robot sags instead of standing: the Maestro's factory Max is 2000 µs and the
+  // knees need about 2078, so every knee stops short. Too important to leave to a list inside a tab.
+  const cb = $("clampBanner");
+  cb.classList.toggle("hidden", s.stand.clamps.length === 0);
+  if (s.stand.clamps.length) {
+    cb.textContent = `The Maestro isn't reaching the pose on ${s.stand.clamps.length} channel${s.stand.clamps.length > 1 ? "s" : ""}, ` +
+      `so the legs stop short of where they were told. Set every channel's Min and Max to 500 and 2500 µs in ` +
+      `Maestro Control Center. (${s.stand.clamps[0]}${s.stand.clamps.length > 1 ? ", …" : ""})`;
+  }
+  $("noteBanner").textContent = s.note;
+  $("noteBanner").classList.toggle("hidden", !s.note);
+
+  $("backToDry").disabled = !["JOG", "LIMP", "CENTER"].includes(s.mode);
+  $("keys").textContent = s.keys || "none";
+  $("command").textContent = vec(s.command, 3);
+  $("gravity").textContent = vec(s.imu.gravity);
+  $("gyro").textContent = vec(s.imu.gyro);
+
+  renderPulses(s);
+  renderSensors(s);
+  renderJog(s);
+  renderStand(s);
+  list($("walkBlockers"), s.blockers.walk);
+  $("walkGo").disabled = s.blockers.walk.length > 0;
+}
+
+function renderPulses(s) {
+  const box = $("pulses");
+  if (!builtPulses) {
+    builtPulses = true;
+    buildBodyMap(box, s.joints, j =>
+      `<div class="pulse" data-joint="${j.i}"><span class="pname">${esc(j.role)}</span><div class="bar"><i></i></div><span class="num"></span></div>`);
+    pulseEls = [];
+    box.querySelectorAll(".pulse").forEach(el => {
+      pulseEls[+el.dataset.joint] = { num: el.querySelector(".num"), bar: el.querySelector("i") };
+    });
+  }
+  s.pulses.forEach((p, i) => {
+    const el = pulseEls[i];
+    if (!el) return;
+    el.num.textContent = p > 0 ? p.toFixed(1) + " µs" : "off";
+    el.bar.style.left = Math.min(100, Math.max(0, (p - 500) / 20)) + "%";
+    el.bar.style.opacity = p > 0 ? 1 : 0;
+  });
+}
+
+function renderSensors(s) {
+  const n = s.sensors;
+  $("reqHz").textContent = n.requiredHz.toFixed(0);
+  const row = (label, x, needed) => {
+    const lowRate = x.present && needed && x.hz < n.floorHz;
+    return `<tr><td>${label}</td><td class="${x.present ? "pass" : "fail"}">${x.present ? "yes" : "NO"}</td>` +
+      `<td class="num ${lowRate ? "fail" : ""}">${x.present ? x.hz.toFixed(0) + " Hz" : "–"}</td>` +
+      `<td class="dim">${esc(x.name)}${x.vendor ? " · " + esc(x.vendor) : ""}</td></tr>`;
+  };
+  const rows = row("TYPE_GYROSCOPE", n.gyro, true) + row("TYPE_GRAVITY", n.gravity, true) + row("TYPE_ACCELEROMETER", n.accel, false);
+  const body = $("sensorRows");
+  if (body.dataset.html !== rows) { body.innerHTML = rows; body.dataset.html = rows; }
+
+  const box = $("sensorProblems");
+  const html = n.problems.length
+    ? `<p class="fail">Stop here: this phone can't run the policy as it is.</p><ul class="blockers bad">${n.problems.map(p => `<li>${esc(p)}</li>`).join("")}</ul>`
+    : "";
+  if (box.dataset.html !== html) { box.innerHTML = html; box.dataset.html = html; }
+
+  $("biasText").textContent = n.biasText;
+  $("biasValue").textContent = n.biasReady ? vec(n.bias, 4) + " rad/s" : "";
+  mark($("chkFlat"), n.checks.flat);
+  mark($("chkNose"), n.checks.nose);
+  mark($("chkLeft"), n.checks.left);
+  mark($("chkTurn"), n.checks.turn);
+  $("liveG").textContent = vec(s.imu.gravity);
+  $("liveW").textContent = vec(s.imu.gyro);
+  $("liveA").textContent = vec(s.imu.acc);
+  const m = `${n.mount.front},${n.mount.left}`;
+  if (m !== shownMount) { shownMount = m; $("mountFront").value = n.mount.front; $("mountLeft").value = n.mount.left; }
+  const passed = n.problems.length === 0 && n.checks.flat && n.checks.nose && n.checks.left && n.checks.turn;
+  $("tickSensors").textContent = passed ? "✓" : "";
+}
+
+function renderJog(s) {
+  list($("jogBlockers"), s.blockers.jog);
+  $("jogStart").disabled = s.blockers.jog.length > 0;
+  $("pins").checked = s.pinsStartAtOne;
+  $("setupConfirmed").checked = s.setupConfirmed;
+
+  const centerable = ["DRY_RUN", "LIMP", "JOG", "CENTER", "STAND", "STOP_HOLD"].includes(s.mode);
+  list($("centerBlockers"), s.blockers.center);
+  $("centerAll").disabled = s.blockers.center.length > 0 || !centerable;
+  $("centerDry").disabled = !["JOG", "LIMP", "CENTER"].includes(s.mode);
+  const flippable = ["DRY_RUN", "LIMP", "JOG", "CENTER"].includes(s.mode);
+  $("mirrorLeft").disabled = !flippable;
+  $("mirrorRight").disabled = !flippable;
+  const sides = {};
+  for (const j of s.joints) (sides[j.side] = sides[j.side] || []).push(j.direction > 0 ? "+" : "−");
+  $("sideDirs").textContent = Object.keys(sides).sort()
+    .map(k => `${k}: ${sides[k].join("")}`).join("   ");
+
+  const box = $("jointList");
+  if (!builtJoints) {
+    builtJoints = true;
+    jointButtons = [];
+    legCards = buildBodyMap(box, s.joints, j =>
+      `<button class="jbtn" data-joint="${j.i}"><span class="jname">${esc(j.role)}</span><span class="jmeta"></span><span class="ok"></span></button>`);
+    box.querySelectorAll("button.jbtn").forEach(b => {
+      const i = +b.dataset.joint;
+      jointButtons[i] = b;
+      b.addEventListener("click", () => selectJoint(i));
+    });
+  }
+  const perLeg = {};
+  s.joints.forEach((j, i) => {
+    const code = legParts(j.label).code;
+    const leg = perLeg[code] || (perLeg[code] = { done: 0, n: 0 });
+    leg.n++;
+    if (j.confirmed) leg.done++;
+    const b = jointButtons[i];
+    if (!b) return;
+    b.classList.toggle("sel", i === s.jog.joint);
+    b.disabled = s.mode !== "JOG";
+    b.querySelector(".ok").textContent = j.confirmed ? "✓" : "";
+    // Everything needed to spot a wrong servo without opening the joint: which pin it is on this board,
+    // which way it turns, and any trim already dialled in.
+    const meta = `pin ${j.pin} → ch ${j.channel} · ${j.direction > 0 ? "+" : "−"}` +
+      (Math.abs(j.trimDeg) >= 0.5 ? ` · trim ${j.trimDeg > 0 ? "+" : "−"}${Math.abs(j.trimDeg).toFixed(0)}°` : "");
+    const m = b.querySelector(".jmeta");
+    if (m.textContent !== meta) m.textContent = meta;
+  });
+  const selLeg = legParts(s.joints[s.jog.joint].label).code;
+  for (const code in legCards) {
+    const leg = perLeg[code] || { done: 0, n: 0 };
+    const el = legCards[code];
+    const count = `${leg.done}/${leg.n} ✓`;
+    if (el.dataset.count !== count) { el.dataset.count = count; el.querySelector(".count").textContent = count; }
+    el.classList.toggle("selleg", code === selLeg);
+  }
+  const done = s.joints.filter(j => j.confirmed).length;
+  $("tickJog").textContent = done === s.joints.length ? "✓" : "";
+
+  const jogging = s.mode === "JOG";
+  document.querySelectorAll("#jogPanel button, #jogPanel input").forEach(el => { el.disabled = !jogging; });
+  const j = s.joints[s.jog.joint];
+  $("jogTitle").textContent = `${j.label}: ${done} of ${s.joints.length} confirmed`;
+  const sending = s.sending[s.jog.joint];
+  $("jogFacts").textContent = `printed pin ${j.pin} → channel ${j.channel} · direction ${j.direction > 0 ? "+" : "−"} · ` +
+    `offset ${s.jog.offsetDeg.toFixed(0)}° · sending ${sending > 0 ? sending.toFixed(1) + " µs" : "nothing"}` +
+    ` · center ${j.centerUs.toFixed(0)} µs · stand ${j.standUs.toFixed(0)} µs` +
+    (s.jog.positionUs >= 0 ? ` · Maestro says ${s.jog.positionUs.toFixed(1)} µs` : "");
+  const clamp = $("jogClamp");
+  clamp.classList.toggle("hidden", !s.jog.clamped);
+  clamp.textContent = s.jog.clamped ? "The Maestro isn't where it was told to be. Its Min/Max is probably clipping this channel: set 500 and 2500 µs in Maestro Control Center." : "";
+  $("trimValue").textContent = j.trimDeg.toFixed(0) + "°";
+  $("trimLimit").textContent = `(max ±${s.maxTrimDeg.toFixed(0)}°)`;
+  $("capDegS").textContent = s.limitDegS.toFixed(0);
+  $("centerAtStand").checked = s.centerAtStand;
+  $("standPoseHint").textContent = s.centerAtStand
+    ? "same as the middle, while the setting above is on"
+    : "one joint at a time: if a leg folds the wrong way here, its direction is wrong";
+  if (shownTravelFor !== s.jog.joint) {
+    shownTravelFor = s.jog.joint;
+    $("travel").value = j.travelDeg;
+  }
+  const allAnswered = [...document.querySelectorAll(".q")].every(q => q.checked);
+  $("jogConfirm").disabled = !jogging || !allAnswered;
+}
+
+function renderStand(s) {
+  list($("standBlockers"), s.blockers.stand);
+  $("standGo").disabled = s.blockers.stand.length > 0 || !["DRY_RUN", "LIMP", "JOG", "CENTER", "STAND", "STOP_HOLD"].includes(s.mode);
+  const placing = s.mode === "STAND_PLACE";
+  $("standPlace").classList.toggle("hidden", !placing);
+  if (placing) $("standUnstarted").textContent = s.stand.unstarted.join(", ");
+  const progress = $("standProgress");
+  const text = s.mode === "STAND_RAMP" ? `Going to the pose. ${s.stand.stillToStart} channels still to start.`
+    : s.mode === "STAND" ? (s.stand.checked ? (s.stand.clamps.length ? "Standing, but see below." : "Standing. The Maestro reports the stand pose on every channel.") : "Standing. Checking the pose with the Maestro…")
+    : "";
+  progress.textContent = text;
+  progress.classList.toggle("hidden", !text);
+  list($("standClamps"), s.stand.clamps);
+  $("limpTested").checked = s.limpTested;
+  $("tickStand").textContent = s.mode === "STAND" && s.stand.checked && !s.stand.clamps.length && s.limpTested ? "✓" : "";
+}
+
+connect();
+</script>
+</body>
+</html>
